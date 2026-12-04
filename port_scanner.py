@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Simple multithreaded TCP port scanner (educational).
+Simple multithreaded TCP port scanner with banner grabbing (educational).
 
 Only scan machines you own or have permission to test.
 Safe practice target: scanme.nmap.org (allowed by the Nmap project).
@@ -36,6 +36,24 @@ def get_service(port: int) -> str:
         return "unknown"
 
 
+def grab_banner(host: str, port: int, timeout: float) -> str:
+    """Connect to an open port and read the service's greeting, if any."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(timeout)
+            s.connect((host, port))
+            if port in (80, 8000, 8080):
+                # Web servers stay silent until asked, so send a request
+                s.sendall(b"HEAD / HTTP/1.0\r\n\r\n")
+            text = s.recv(1024).decode(errors="ignore").strip()
+            for line in text.splitlines():
+                if line.lower().startswith("server:"):
+                    return line
+            return text.splitlines()[0] if text else ""
+    except OSError:
+        return ""
+
+
 def main():
     parser = argparse.ArgumentParser(description="Simple TCP port scanner")
     parser.add_argument("target", help="IP address or hostname")
@@ -66,7 +84,8 @@ def main():
         for port, is_open in futures:
             if is_open:
                 open_ports.append(port)
-                print(f"  [OPEN] {port:<6} {get_service(port)}")
+                banner = grab_banner(ip, port, args.timeout)
+                print(f"  [OPEN] {port:<6} {get_service(port):<15} {banner}")
 
     print(f"\nDone. {len(open_ports)} open port(s) found in {time.time() - began:.1f}s")
 
